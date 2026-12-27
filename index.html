@@ -83,6 +83,7 @@
         <button id="menuExportCsvBtn" type="button" class="w-full text-left px-4 py-3 text-sm hover:bg-panel border-b border-line">Export Sheet CSV</button>
         <button id="menuExportXlsBtn" type="button" class="w-full text-left px-4 py-3 text-sm hover:bg-panel border-b border-line">Export Sheet Excel (.xls)</button>
         <button id="menuCopyWaBtn" type="button" class="w-full text-left px-4 py-3 text-sm hover:bg-panel border-b border-line">Copy Day WhatsApp Summary</button>
+        <button id="menuReloadPayeesBtn" type="button" class="w-full text-left px-4 py-3 text-sm text-amber-300 hover:bg-panel border-b border-line">Reload Built-in Payees</button>
         <button id="menuResetSamplesBtn" type="button" class="w-full text-left px-4 py-3 text-sm text-rose-300 hover:bg-rose-500/10">Reset Sample Data</button>
       </div>
     </div>
@@ -1169,6 +1170,22 @@
       saveAll();
     }
 
+    function mergeBuiltinPayees() {
+      const existingIds = new Set(state.payees.map((p) => p.id));
+      const existingKeys = new Set(state.payees.map((p) => `${normalizeName(p.name)}::${p.groupId}`));
+      let added = 0;
+      for (const bp of BUILTIN_PAYEES) {
+        const key = `${normalizeName(bp.name)}::${bp.groupId}`;
+        if (!existingIds.has(bp.id) && !existingKeys.has(key)) {
+          state.payees.push({ ...bp });
+          existingIds.add(bp.id);
+          existingKeys.add(key);
+          added++;
+        }
+      }
+      return added;
+    }
+
     function loadAll() {
       try {
         const rawEntries = localStorage.getItem(STORAGE_KEYS.entries);
@@ -1181,9 +1198,18 @@
           return;
         }
         state.entries = rawEntries ? JSON.parse(rawEntries) : [];
-        state.payees = rawPayees ? JSON.parse(rawPayees) : BUILTIN_PAYEES.map((p) => ({ ...p }));
+        const parsedPayees = rawPayees ? JSON.parse(rawPayees) : [];
+        state.payees = Array.isArray(parsedPayees) ? parsedPayees : [];
         state.ledger = rawLedger ? JSON.parse(rawLedger) : [];
         state.customGroups = rawGroups ? JSON.parse(rawGroups) : [];
+
+        // On published/existing visits, if payees is empty (or missing built-ins after an update), seed/merge them
+        if (state.payees.length === 0) {
+          state.payees = BUILTIN_PAYEES.map((p) => ({ ...p }));
+          saveAll();
+        } else if (mergeBuiltinPayees() > 0) {
+          saveAll();
+        }
       } catch {
         seedSampleData();
       }
@@ -1439,6 +1465,13 @@
       document.getElementById('menuExportCsvBtn').addEventListener('click', () => { closeHeaderMenu(); exportCSV(); });
       document.getElementById('menuExportXlsBtn').addEventListener('click', () => { closeHeaderMenu(); exportExcelXML(); });
       document.getElementById('menuCopyWaBtn').addEventListener('click', () => { closeHeaderMenu(); copyDayWhatsAppSummary(); });
+      document.getElementById('menuReloadPayeesBtn').addEventListener('click', () => {
+        closeHeaderMenu();
+        const added = mergeBuiltinPayees();
+        saveAll();
+        renderAll();
+        showToast(added > 0 ? `Added ${added} built-in payees.` : 'All built-in payees are already loaded.');
+      });
       document.getElementById('menuResetSamplesBtn').addEventListener('click', () => { closeHeaderMenu(); seedSampleData(); renderAll(); showToast('Sample data restored.'); });
 
       document.getElementById('typePaidBtn').addEventListener('click', () => setEntryType('PAID'));
